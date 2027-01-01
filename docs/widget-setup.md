@@ -7,9 +7,8 @@ If the bot runs but the widget shows defaults, the editor bindings are wrong.
 - Bot is running
 - `.env` has `DISCORD_APP_ID`, `DISCORD_USER_ID`, `DISCORD_BOT_TOKEN`
 - App authorized with `sdk.social_layer` OAuth scope
-- Bot in a shared server with Presence + Server Members intents
-- Activity sharing enabled for that server (User Settings → Activity)
-- Spotify connected with **Display Spotify as your status** on
+- stats.fm profile is public
+- Currently playing is visible on your stats.fm profile
 
 ## Now playing
 
@@ -60,7 +59,7 @@ Optional: bind a User Data field to `stats_page` for a page indicator.
 | Problem | Fix |
 | --- | --- |
 | Widget shows sample text | All fields must be User Data |
-| Now playing stuck | Presence intent, shared server, Spotify connected, activity sharing on for bot's server |
+| Now playing stuck or idle | Check that stats.fm shows currently playing on your public profile. The bot polls `STATSM_USERNAME` every `POLL_SECONDS`. |
 | Headers don't rotate | Small text must be `hdr_*` User Data, not Custom String |
 | Idle gif is still | Use Application Asset fallback, not a User Data URL |
 | 401 / 403 on PATCH | Check token, app id, user id, `sdk.social_layer` auth |

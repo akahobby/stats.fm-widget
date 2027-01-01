@@ -40,6 +40,7 @@ const configSchema = z.object({
       const trimmed = value?.trim() ?? "";
       return trimmed.length > 0 ? trimmed : undefined;
     }),
+  STATSM_CURRENT_URL: optionalUrl,
   STATSM_RECENT_URL: optionalUrl,
   STATSM_TOP_ARTISTS_4W_URL: optionalUrl,
   STATSM_TOP_ALBUMS_4W_URL: optionalUrl,
@@ -62,6 +63,7 @@ export type AppConfig = {
   commandsGlobal: boolean;
   commandsGuildId?: string;
   statsmUrls: {
+    current: string;
     recent: string;
     topArtists4w: string;
     topAlbums4w: string;
@@ -75,6 +77,7 @@ export type AppConfig = {
 function defaultStatsmUrls(username: string) {
   const base = `https://api.stats.fm/api/v1/users/${encodeURIComponent(username)}`;
   return {
+    current: `${base}/streams/current`,
     recent: `${base}/streams/recent`,
     topArtists4w: `${base}/top/artists?range=weeks&limit=1`,
     topAlbums4w: `${base}/top/albums?range=weeks&limit=1`,
@@ -111,6 +114,7 @@ function loadConfig(): AppConfig {
     commandsGlobal: Boolean(env.COMMANDS_GLOBAL),
     commandsGuildId: env.COMMANDS_GUILD_ID,
     statsmUrls: {
+      current: env.STATSM_CURRENT_URL ?? defaults.current,
       recent: env.STATSM_RECENT_URL ?? defaults.recent,
       topArtists4w: env.STATSM_TOP_ARTISTS_4W_URL ?? defaults.topArtists4w,
       topAlbums4w: env.STATSM_TOP_ALBUMS_4W_URL ?? defaults.topAlbums4w,

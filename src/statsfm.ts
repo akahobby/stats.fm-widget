@@ -1,6 +1,6 @@
 import axios, { AxiosError } from "axios";
 import { config } from "./config";
-import type { TopStats } from "./types";
+import type { CurrentTrack, TopStats } from "./types";
 import {
   averageDailyMinutes,
   buildRotatedTopStats,
@@ -10,7 +10,7 @@ import {
   formatMinutesFromMs,
   type RotationData,
 } from "./rotatingStats";
-import { joinArtists, logger, retryAfterMs, sleep } from "./utils";
+import { joinArtists, logger, pickSourceArtUrl, retryAfterMs, sleep } from "./utils";
 
 const http = axios.create({
   timeout: 15_000,
@@ -51,8 +51,14 @@ interface ItemsResponse<T> {
   items?: T[];
 }
 
-async function getJson<T>(url: string, label: string): Promise<T | null> {
-  logger.info(`stats.fm request [${label}]`, { url });
+async function getJson<T>(
+  url: string,
+  label: string,
+  quiet = false,
+): Promise<T | null> {
+  if (!quiet) {
+    logger.info(`stats.fm request [${label}]`, { url });
+  }
 
   try {
     const response = await http.get<T>(url);
@@ -117,6 +123,67 @@ function pickFirstItem<T>(payload: ItemsResponse<T> | T[] | null): T | null {
   if (Array.isArray(payload)) return payload[0] ?? null;
   if (Array.isArray(payload.items)) return payload.items[0] ?? null;
   return null;
+}
+
+interface CurrentStreamItem {
+  date?: string;
+  isPlaying?: boolean;
+  track?: StatsFmTrack;
+}
+
+interface CurrentStreamResponse {
+  item?: CurrentStreamItem | null;
+}
+
+function mapTrackToCurrent(
+  track: StatsFmTrack,
+  endTime: string,
+): CurrentTrack | null {
+  if (!track.name?.trim()) return null;
+
+  const artists = track.artists ?? [];
+  const album = track.albums?.[0];
+  const albumImage = album?.image?.trim();
+  const artistImage = artists[0]?.image?.trim();
+
+  return {
+    title: track.name.trim(),
+    artist: joinArtists(artists) || "Unknown artist",
+    album: album?.name?.trim() || "Unknown album",
+    heroImageUrl: pickSourceArtUrl({
+      highRes: albumImage,
+      medium: artistImage,
+    }),
+    endTime,
+  };
+}
+
+export async function fetchCurrentTrack(): Promise<CurrentTrack | null> {
+  const payload = await getJson<CurrentStreamResponse>(
+    config.statsmUrls.current,
+    "current",
+    true,
+  );
+
+  if (!payload) {
+    throw new Error("stats.fm current stream request failed");
+  }
+
+  const item = payload.item;
+  if (!item || item.isPlaying === false) {
+    return null;
+  }
+
+  const track = item.track;
+  if (!track) return null;
+
+  const current = mapTrackToCurrent(track, item.date ?? new Date().toISOString());
+  if (!current) {
+    logger.warn("stats.fm current stream was missing track metadata");
+    return null;
+  }
+
+  return current;
 }
 
 async function fetchTopName(

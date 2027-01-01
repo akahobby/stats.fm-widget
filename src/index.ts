@@ -1,15 +1,9 @@
-import type { Client, Presence } from "discord.js";
-import { ActivityType, Events } from "discord.js";
+import { Events } from "discord.js";
 import { handleSlashCommand } from "./commands";
 import { config } from "./config";
-import {
-  createDiscordClient,
-  currentTrackFromPresence,
-  fetchDiscordSpotifyTrack,
-  loginDiscord,
-} from "./discordClient";
+import { createDiscordClient, loginDiscord } from "./discordClient";
 import { deploySlashCommands } from "./deployCommands";
-import { fetchRotationData } from "./statsfm";
+import { fetchCurrentTrack, fetchRotationData } from "./statsfm";
 import {
   buildRotatedTopStats,
   emptyRotationData,
@@ -30,8 +24,9 @@ let rotationInFlight: Promise<RotationData> | null = null;
 let pageIndex = 0;
 let pageChangedAt = Date.now();
 
-let presenceEverWorked = false;
-let lastPresenceTrack: CurrentTrack | null = null;
+let currentTrackEverFetched = false;
+let lastCurrentTrack: CurrentTrack | null = null;
+let lastLoggedTrackKey: string | null = null;
 
 async function getRotationData(force = false): Promise<RotationData> {
   const ageMs = Date.now() - rotationFetchedAt;
@@ -82,58 +77,50 @@ function advancePageIfNeeded(): void {
   });
 }
 
-async function resolveCurrentTrack(client: Client): Promise<CurrentTrack | null> {
+function trackKey(track: CurrentTrack | null): string {
+  if (!track) return "(idle)";
+  return `${track.title} — ${track.artist}`;
+}
+
+async function resolveCurrentTrack(): Promise<CurrentTrack | null> {
   try {
-    const presence = await fetchDiscordSpotifyTrack(client);
+    const track = await fetchCurrentTrack();
+    currentTrackEverFetched = true;
+    lastCurrentTrack = track;
+    recordStatsfmFetch(true);
 
-    if (presence.status === "playing") {
-      presenceEverWorked = true;
-      lastPresenceTrack = presence.track;
-      return presence.track;
+    const key = trackKey(track);
+    if (key !== lastLoggedTrackKey) {
+      lastLoggedTrackKey = key;
+      if (track) {
+        logger.info("Current track from stats.fm", {
+          title: track.title,
+          artist: track.artist,
+        });
+      } else {
+        logger.info("stats.fm idle");
+      }
     }
 
-    if (presence.status === "idle") {
-      presenceEverWorked = true;
-      lastPresenceTrack = null;
-      logger.info("Spotify idle");
-      return null;
-    }
-
-    if (presenceEverWorked) {
-      logger.warn("presence unavailable, using cache", {
-        reason: presence.reason,
-        hadTrack: Boolean(lastPresenceTrack),
-      });
-      return lastPresenceTrack;
-    }
-
-    logger.warn("Presence unavailable", {
-      reason: presence.reason,
-    });
-    return null;
+    return track;
   } catch (error) {
-    logger.error("presence read failed", {
+    recordStatsfmFetch(false);
+    logger.error("stats.fm current track fetch failed", {
       message: error instanceof Error ? error.message : String(error),
     });
-    return presenceEverWorked ? lastPresenceTrack : null;
+    return currentTrackEverFetched ? lastCurrentTrack : null;
   }
 }
 
-async function pollOnce(
-  client: Client,
-  updater: WidgetUpdater,
-  trackOverride?: CurrentTrack | null,
-): Promise<void> {
+async function pollOnce(updater: WidgetUpdater): Promise<void> {
   const generation = ++updateGeneration;
 
   advancePageIfNeeded();
 
-  const trackPromise =
-    trackOverride !== undefined
-      ? Promise.resolve(trackOverride)
-      : resolveCurrentTrack(client);
-
-  const [track, rotation] = await Promise.all([trackPromise, getRotationData()]);
+  const [track, rotation] = await Promise.all([
+    resolveCurrentTrack(),
+    getRotationData(),
+  ]);
 
   if (generation !== updateGeneration) {
     logger.info("stale update skipped", {
@@ -157,17 +144,7 @@ async function pollOnce(
   });
 }
 
-function spotifySyncId(presence: Presence | null | undefined): string | null {
-  return (
-    presence?.activities.find(
-      (activity) =>
-        activity.type === ActivityType.Listening &&
-        activity.name.toLowerCase() === "spotify",
-    )?.syncId ?? null
-  );
-}
-
-async function runPollLoop(client: Client, updater: WidgetUpdater): Promise<void> {
+async function runPollLoop(updater: WidgetUpdater): Promise<void> {
   const intervalMs = config.pollSeconds * 1000;
   logger.info("Starting poll loop", {
     pollSeconds: config.pollSeconds,
@@ -175,7 +152,7 @@ async function runPollLoop(client: Client, updater: WidgetUpdater): Promise<void
     rotatingStats: config.rotatingStats,
     rotationIntervalSeconds: config.rotationIntervalSeconds,
     pages: STAT_PAGES.map((page) => page.title),
-    nowPlaying: "discord-spotify-presence",
+    nowPlaying: "stats.fm",
     tops: "stats.fm",
     profile: config.statsmProfileUrl,
   });
@@ -183,37 +160,10 @@ async function runPollLoop(client: Client, updater: WidgetUpdater): Promise<void
   await getRotationData(true);
   pageChangedAt = Date.now();
 
-  client.on(Events.PresenceUpdate, (oldPresence, newPresence) => {
-    if (newPresence.userId !== config.discordUserId) return;
-
-    const oldTrack = spotifySyncId(oldPresence);
-    const newTrackId = spotifySyncId(newPresence);
-    const oldListening = oldTrack !== null;
-    const newListening = newTrackId !== null;
-
-    if (oldTrack === newTrackId && oldListening === newListening) return;
-
-    const track = currentTrackFromPresence(newPresence);
-    presenceEverWorked = true;
-    lastPresenceTrack = track;
-
-    logger.info("Spotify presence changed; refreshing widget", {
-      from: oldTrack ?? "(idle)",
-      to: newTrackId ?? "(idle)",
-      title: track?.title ?? "(idle)",
-    });
-
-    void pollOnce(client, updater, track).catch((error: unknown) => {
-      logger.error("Presence-triggered poll failed", {
-        message: error instanceof Error ? error.message : String(error),
-      });
-    });
-  });
-
   for (;;) {
     const started = Date.now();
     try {
-      await pollOnce(client, updater);
+      await pollOnce(updater);
     } catch (error) {
       logger.error("Poll tick failed", {
         message: error instanceof Error ? error.message : String(error),
@@ -273,7 +223,7 @@ async function main(): Promise<void> {
     });
   }
 
-  await runPollLoop(client, updater);
+  await runPollLoop(updater);
 }
 
 main().catch((error: unknown) => {

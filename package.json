@@ -1,7 +1,7 @@
 {
   "name": "statsfm-widget",
   "version": "1.0.0",
-  "description": "Discord profile widget bot powered by stats.fm and Spotify presence",
+  "description": "Discord profile widget bot powered by stats.fm",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",

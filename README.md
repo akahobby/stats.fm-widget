@@ -1,14 +1,14 @@
 # stats.fm widget
 
-Single-user Discord bot that keeps your custom **Profile Widget** in sync with live [stats.fm](https://stats.fm) data and Spotify now-playing from Discord presence.
+Single-user Discord bot that keeps your custom **Profile Widget** in sync with live [stats.fm](https://stats.fm) data, including now-playing.
 
-**Top section** — song title, artist, album, and cover art update in real time.
+**Top section** — song title, artist, album, and cover art update from stats.fm.
 
 **Bottom 6 cards** — rotate through 4 stat pages every 30 seconds: Top Music, Listening Stats, Last Streamed, and Lifetime.
 
 ## Features
 
-- Live now-playing from Discord Spotify presence
+- Live now-playing from stats.fm
 - stats.fm tops, listening stats, and lifetime data
 - Rotating stat pages with matching header + value fields
 - Payload caching — only patches Discord when something changes
@@ -18,9 +18,7 @@ Single-user Discord bot that keeps your custom **Profile Widget** in sync with l
 
 - Node.js 18+
 - A Discord application with a bot token
-- A public [stats.fm](https://stats.fm) profile
-- Spotify connected to Discord (for now-playing)
-- The bot invited to a server you are in (for presence)
+- A public [stats.fm](https://stats.fm) profile with currently playing enabled
 
 ## Quick start
 
@@ -46,11 +44,9 @@ All other options are in `.env` with defaults already set.
 
 1. Create an application in the Developer Portal
 2. Add a bot and copy the token into `.env`
-3. Enable **Presence Intent** and **Server Members Intent** under Bot settings
-4. Invite the bot to a server you are in
-5. Enable **activity sharing for that server** — see [Activity privacy](#activity-privacy) below
-6. Authorize the app once with the `sdk.social_layer` OAuth scope (required for widget PATCH)
-7. Configure your profile widget in Discord — see **[Widget setup guide](docs/widget-setup.md)**
+3. Invite the bot to a server if you want guild slash commands
+4. Authorize the app once with the `sdk.social_layer` OAuth scope (required for widget PATCH)
+5. Configure your profile widget in Discord — see **[Widget setup guide](docs/widget-setup.md)**
 
 ### Run
 
@@ -84,22 +80,13 @@ To add a page, append to `STAT_PAGES` in `src/rotatingStats.ts`.
 
 ## How now-playing works
 
-Now-playing comes from **Discord Spotify presence** (same source as the green Listening block), so track changes are near-instant via `presenceUpdate`.
+Now-playing comes from **stats.fm** (`/users/{username}/streams/current`), polled every `POLL_SECONDS` (default 5s).
 
-Top stats and rotation data come from **stats.fm**, refreshed every `TOPS_POLL_SECONDS` (default 60s).
+Top stats and rotation data also come from **stats.fm**, refreshed every `TOPS_POLL_SECONDS` (default 60s).
 
-When Spotify is not in your presence, the widget falls back to idle — `hero_image` is omitted so Discord shows the Application Asset gif you configured in the editor.
+When stats.fm reports nothing playing, the widget falls back to idle — `hero_image` is omitted so Discord shows the Application Asset gif you configured in the editor.
 
-### Activity privacy
-
-Now-playing needs the bot to receive your Spotify listening activity. That requires **both**:
-
-1. **Spotify connected** in User Settings → **Connections**, with **Display Spotify as your status** enabled
-2. **Activity sharing enabled for the server the bot is in** — this is easy to miss
-
-Per-server activity privacy lives under **User Settings → Activity** (not Data & Privacy). For the server where you invited the bot, make sure activity/status sharing is allowed. If it is off for that server, your profile may still show Spotify to you, but the bot will log `no Spotify activity` and the widget stays idle.
-
-See **[docs/widget-setup.md](docs/widget-setup.md)** for the full checklist.
+Your stats.fm profile must be public, and currently playing must be visible on that profile.
 
 ## Slash commands
 
